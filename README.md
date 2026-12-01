@@ -107,12 +107,22 @@ npm test
 
 The module has no runtime dependencies other than Node.js 20 or newer.
 
-## Future GitHub package
+## Installation
 
-This directory is intentionally publishable as a standalone repository or npm/Git dependency:
+Install the repository release pinned to tag `v0.1.0`:
 
 ```sh
-npm install github:<owner>/<repository>
+npm install github:gzg1984/lazycat-ai-provider#v0.1.0
 ```
 
-Consumers should import it as `lazycat-ai-provider` if a package name alias or npm package mapping is configured.
+Package import:
+
+```js
+import {
+    LazycatAiProviderDiscovery,
+    parseLazycatProviderPayload,
+    selectPreferredLazycatProvider,
+} from 'lazycat-ai-provider';
+```
+
+The tag prevents a consuming project from silently receiving a newer, potentially incompatible GitHub commit. To upgrade, review the module changelog and explicitly select a newer tag.

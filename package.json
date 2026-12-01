@@ -14,5 +14,9 @@
     "src/",
     "README.md"
   ],
-  "license": "AGPL-3.0"
+  "license": "AGPL-3.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gzg1984/lazycat-ai-provider.git"
+  }
 }
