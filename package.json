@@ -1,6 +1,6 @@
 {
   "name": "lazycat-ai-provider",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "description": "Discover and select OpenAI-compatible AI providers from a Lazycat AI App deployment API.",
   "type": "module",
   "exports": "./src/index.js",
