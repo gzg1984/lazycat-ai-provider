@@ -5,6 +5,9 @@ export const DEFAULT_LAZYCAT_PROVIDER_PREFERENCES = Object.freeze({
 
 export const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000;
 export const DEFAULT_DISCOVERY_TIMEOUT_MS = 10000;
+export const DEFAULT_POLL_INTERVAL_MS = 3000;
+export const MIN_POLL_INTERVAL_MS = 1000;
+export const MAX_POLL_INTERVAL_MS = 5000;
 
 export function normalizeLazycatOpenAiBaseUrl(value) {
     if (typeof value !== 'string') {
@@ -114,9 +117,15 @@ export class LazycatAiProviderDiscovery {
             expiresAt: 0,
             error: null,
         };
+        this.pollTimer = null;
+        this.inFlight = null;
+        this.pollIntervalMs = null;
     }
 
     async discover({ force = false } = {}) {
+        if (this.inFlight) {
+            return this.inFlight;
+        }
         const now = this.now();
         if (!force && this.cache.discoveredAt && now < this.cache.expiresAt) {
             return this.getSnapshot();
@@ -134,41 +143,72 @@ export class LazycatAiProviderDiscovery {
             throw new TypeError('A fetch implementation is required.');
         }
 
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-        try {
-            const response = await this.fetchImpl(this.deploymentsUrl, {
-                method: 'GET',
-                headers: { Accept: 'application/json' },
-                cache: 'no-store',
-                signal: controller.signal,
-            });
-            if (!response.ok) {
-                throw new Error(`Lazycat model deployments API returned HTTP ${response.status}.`);
+        this.inFlight = (async () => {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+            try {
+                const response = await this.fetchImpl(this.deploymentsUrl, {
+                    method: 'GET',
+                    headers: { Accept: 'application/json' },
+                    cache: 'no-store',
+                    signal: controller.signal,
+                });
+                if (!response.ok) {
+                    throw new Error(`Lazycat model deployments API returned HTTP ${response.status}.`);
+                }
+                const contentType = response.headers.get('Content-Type') || '';
+                if (!contentType.includes('application/json')) {
+                    throw new Error('Lazycat model deployments API did not return JSON.');
+                }
+                const providers = parseLazycatProviderPayload(await response.json());
+                this.cache = {
+                    providers,
+                    discoveredAt: now,
+                    expiresAt: now + this.cacheTtlMs,
+                    error: null,
+                };
+                return this.getSnapshot();
+            } catch (error) {
+                this.cache = {
+                    providers: [],
+                    discoveredAt: now,
+                    expiresAt: now + this.cacheTtlMs,
+                    error: error instanceof Error ? error.message : String(error),
+                };
+                this.logger?.warn?.('Lazycat AI provider discovery failed:', this.cache.error);
+                return this.getSnapshot();
+            } finally {
+                clearTimeout(timeout);
+                this.inFlight = null;
             }
-            const contentType = response.headers.get('Content-Type') || '';
-            if (!contentType.includes('application/json')) {
-                throw new Error('Lazycat model deployments API did not return JSON.');
-            }
-            const providers = parseLazycatProviderPayload(await response.json());
-            this.cache = {
-                providers,
-                discoveredAt: now,
-                expiresAt: now + this.cacheTtlMs,
-                error: null,
-            };
-            return this.getSnapshot();
-        } catch (error) {
-            this.cache = {
-                providers: [],
-                discoveredAt: now,
-                expiresAt: now + this.cacheTtlMs,
-                error: error instanceof Error ? error.message : String(error),
-            };
-            this.logger?.warn?.('Lazycat AI provider discovery failed:', this.cache.error);
-            return this.getSnapshot();
-        } finally {
-            clearTimeout(timeout);
+        })();
+        return this.inFlight;
+    }
+
+    startPolling({ intervalMs = DEFAULT_POLL_INTERVAL_MS } = {}) {
+        const numericInterval = Number(intervalMs);
+        this.pollIntervalMs = Number.isFinite(numericInterval)
+            ? Math.min(MAX_POLL_INTERVAL_MS, Math.max(MIN_POLL_INTERVAL_MS, numericInterval))
+            : DEFAULT_POLL_INTERVAL_MS;
+
+        if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+        }
+
+        void this.discover({ force: true });
+        this.pollTimer = setInterval(() => {
+            void this.discover({ force: true });
+        }, this.pollIntervalMs);
+        if (typeof this.pollTimer.unref === 'function') {
+            this.pollTimer.unref();
+        }
+        return this.pollIntervalMs;
+    }
+
+    stopPolling() {
+        if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
         }
     }
 

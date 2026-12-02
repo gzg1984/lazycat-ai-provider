@@ -37,6 +37,17 @@ The package has no Express dependency and does not read cookies or UI settings.
 5. Applies package and model preferences to select a default provider.
 6. Returns the first valid provider as a fallback.
 
+For a long-running backend, start polling:
+
+```js
+discovery.startPolling({ intervalMs: 3000 });
+
+// On shutdown
+discovery.stopPolling();
+```
+
+Polling is clamped to 1 to 5 seconds. The default is 3 seconds. A running request is reused and overlapping polls are prevented.
+
 The default preferences are:
 
 - Package: `cloud.lazycat.aipod.qwen38-27b`
@@ -98,6 +109,8 @@ The API is expected to return:
 - `preferences`: package/model preference lists.
 - `now`: function returning the current timestamp.
 - `logger`: optional object with `warn`.
+- `startPolling({ intervalMs })`: starts recurring discovery; interval is clamped to 1–5 seconds.
+- `stopPolling()`: stops recurring discovery.
 
 ## Testing
 

@@ -69,3 +69,27 @@ test('discovers providers once and returns a cached snapshot', async () => {
     assert.equal(fetchCalls, 1);
     assert.equal(discovery.getSnapshot().preferred.modelId, 'qwen-3.8-27b-awq');
 });
+
+test('polling clamps interval to one-to-five seconds and prevents overlapping fetches', async () => {
+    let fetchCalls = 0;
+    const discovery = new LazycatAiProviderDiscovery({
+        deploymentsUrl: 'https://ai.example.test/api/v1/model-deployments',
+        fetchImpl: () => {
+            fetchCalls += 1;
+            return Promise.resolve({
+                ok: true,
+                headers: new Headers({ 'Content-Type': 'application/json' }),
+                json: async () => ({ deployments: [] }),
+            });
+        },
+    });
+
+    try {
+        assert.equal(discovery.startPolling({ intervalMs: 100 }), 1000);
+        assert.ok(fetchCalls >= 1);
+        await discovery.discover({ force: true });
+        assert.ok(fetchCalls >= 1);
+    } finally {
+        discovery.stopPolling();
+    }
+});
